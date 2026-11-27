@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- 창 깜빡임 감시(Window Flash Monitor): 트레이 메뉴 `창 깜빡임 감시...`에서 켜면 순간적으로 떴다 사라지는 콘솔·팝업 창의 실행 파일·명령줄·부모 프로세스를 기록한다. 기본은 꺼짐이며 앱을 다시 시작해도 꺼진 상태로 시작한다.
+  - 전용 ETW 세션(`SysGlass_WindowFlash_ETW`)으로 최근 2분 프로세스 시작·종료를 보관하고, 관리자 권한이 없으면 창 훅 단독으로 동작한다.
+  - 창 출현 후 3초 안에 끝난 프로세스, 콘솔 창, cmd·PowerShell·스크립트 호스트를 의심 항목으로 강조하고 의심 항목만 보기·목록 지우기·CSV 내보내기를 제공한다.
+  - 켜져 있는 동안 `%AppData%\SysGlass\flash\flash-yyyyMMdd.csv`에 일별로 기록하고 30일이 지난 파일은 지운다.
+- `THIRD-PARTY-NOTICES.md`에 TraceEvent(MIT) 라이선스 원문을 추가했다.
+
 ## [1.5.1] - 2026-11-27
 
 ### Fixed

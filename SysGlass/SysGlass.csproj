@@ -21,6 +21,12 @@
   <ItemGroup>
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
     <PackageReference Include="System.Management" Version="10.0.14" />
+    <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="4.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 창 깜빡임 감시는 실시간 세션만 쓰므로 기호(PDB) 해석용 msdia140.dll은 배포하지 않는다. -->
+    <None Remove="$(NuGetPackageRoot)microsoft.diagnostics.tracing.traceevent\4.0.2\build\native\**\msdia140.dll" />
   </ItemGroup>
 
 </Project>

@@ -29,6 +29,7 @@ namespace SysGlass
         private ProcessWindow? _processWindow;
         private MemoryWindow? _memoryWindow;
         private PrecisionTraceWindow? _traceWindow;
+        private WindowFlashWindow? _flashWindow;
         private bool _systemToolIconsLoaded;
         private bool _closingTrace;
 
@@ -295,6 +296,7 @@ namespace SysGlass
             _tray.Initialize(ToggleVisible, () => SetTopmost(!Topmost), () => SetClickThrough(!_clickThrough, true),
                 ShowSettings, () => Close(),
                 [("메모리 상세 분석...", ShowMemoryAnalysis), ("진단 기록 열기", OpenMemoryLogs), ("정밀 추적 시작...", ShowPrecisionTrace),
+                 ("창 깜빡임 감시...", ShowWindowFlash),
                  ("메모리 감시 설정...", ShowMemorySettings)]);
             _vm.MemoryService.AlertRaised += OnMemoryAlert;
             _vm.Trace.Finished += OnTraceFinished;
@@ -321,6 +323,7 @@ namespace SysGlass
             if (_processWindow != null) _processWindow.Topmost = on;
             if (_memoryWindow != null) _memoryWindow.Topmost = on;
             if (_traceWindow != null) _traceWindow.Topmost = on;
+            if (_flashWindow != null) _flashWindow.Topmost = on;
             RequestSave();
             ControllerStateChanged?.Invoke();
         }
@@ -493,6 +496,31 @@ namespace SysGlass
                 else if (error is not null) _tray.ShowNotification("정밀 추적 실패", error, warning: true);
             });
 
+        // ───────── 창 깜빡임 감시 창 (중복 생성 방지) ─────────
+
+        private void ShowWindowFlash()
+        {
+            try
+            {
+                if (_flashWindow != null)
+                {
+                    if (_flashWindow.WindowState == WindowState.Minimized) _flashWindow.WindowState = WindowState.Normal;
+                    _flashWindow.Activate();
+                    return;
+                }
+                var win = new WindowFlashWindow(new WindowFlashViewModel(_vm.WindowFlash)) { Topmost = Topmost };
+                _flashWindow = win;
+                win.Closed += (_, _) => _flashWindow = null;
+                win.Show();
+                win.Activate();
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("창 깜빡임 감시 창 열기 실패", ex);
+                _flashWindow = null;
+            }
+        }
+
         // ───────── 메모리 상세 분석 창 (중복 생성 방지) ─────────
 
         private void ShowMemoryAnalysis()
@@ -623,6 +651,7 @@ namespace SysGlass
             _processWindow?.Close();
             _memoryWindow?.Close();
             _traceWindow?.Close();
+            _flashWindow?.Close();
             _vm.MemoryService.AlertRaised -= OnMemoryAlert;
             _vm.Trace.Finished -= OnTraceFinished;
             _hotKey.Dispose();

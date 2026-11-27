@@ -7,6 +7,7 @@ using System.Windows.Media;
 using SysGlass.Models;
 using SysGlass.Services;
 using SysGlass.Services.Memory;
+using SysGlass.Services.WindowFlash;
 using SysGlass.Settings;
 using SysGlass.Utilities;
 
@@ -46,6 +47,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         TempBrushes.ApplyTextColor(settings.TextColor);
         MemoryService = new MemoryWatchService(settings);
         Trace = new PrecisionTraceService(Path.Combine(MemoryService.LogDirectory, "trace"));
+        WindowFlash = new WindowFlashMonitor(Path.Combine(AppPaths.DataDir, "flash")); // 만들기만 하고 켜지 않는다(기본 OFF).
         MemoryService.Updated += state =>
         {
             if (_displayActive) Application.Current?.Dispatcher.BeginInvoke(() =>
@@ -66,6 +68,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public MemoryWatchService MemoryService { get; }
     /// <summary>사용자 동의 후에만 실행하는 ETW 정밀 추적. 앱 종료 시 진행 중인 자기 기록을 취소한다.</summary>
     public PrecisionTraceService Trace { get; }
+    /// <summary>사용자가 켤 때만 동작하는 창 깜빡임 감시. 앱을 다시 시작하면 항상 꺼진 상태로 시작한다.</summary>
+    public WindowFlashMonitor WindowFlash { get; }
     public MemoryOverlayViewModel Memory { get; } = new();
 
     /// <summary>설정이 바뀌었을 때(저장·창 반영용). 인자는 바뀐 설정 이름.</summary>
@@ -432,6 +436,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     {
         _cts.Cancel();
         Trace.Dispose();
+        WindowFlash.Dispose(); // 훅 해제·ETW 세션 종료
         MemoryService.Dispose();
         _ = (_sampling ?? Task.CompletedTask).ContinueWith(_ =>
         {
