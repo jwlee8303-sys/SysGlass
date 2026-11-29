@@ -30,6 +30,13 @@ public sealed class WindowFlashMonitor : IDisposable
     private static readonly HashSet<string> ShellImages = new(StringComparer.OrdinalIgnoreCase)
         { "cmd.exe", "powershell.exe", "pwsh.exe", "conhost.exe", "wscript.exe", "cscript.exe" };
 
+    /// <summary>실제 프로그램이 아니라 화면만 띄워 주는 콘솔 호스트. 이 창이면 같은 시각에 시작한 프로세스를 함께 찾는다.</summary>
+    private static readonly HashSet<string> ConsoleHosts = new(StringComparer.OrdinalIgnoreCase)
+        { "WindowsTerminal.exe", "conhost.exe", "OpenConsole.exe" };
+    internal static readonly TimeSpan RelatedBefore = TimeSpan.FromSeconds(2), RelatedAfter = TimeSpan.FromMilliseconds(500);
+    internal static readonly TimeSpan ShortLived = TimeSpan.FromSeconds(5);
+    internal const int MaxRelated = 20;
+
     public enum MonitorState { Off, Starting, On, Stopping }
 
     private sealed class Tracked
@@ -162,6 +169,9 @@ public sealed class WindowFlashMonitor : IDisposable
         _cts?.Dispose();
         _cts = null;
 
+        // 판정 대기 중인 항목은 ETW 캐시가 살아 있을 때 보완해 기록한다.
+        FinalizeDue(DateTime.MaxValue);
+
         if (_etw is { } etw)
         {
             etw.ProcessExited -= OnProcessExited;
@@ -172,8 +182,7 @@ public sealed class WindowFlashMonitor : IDisposable
         EtwNotice = null;
         _channel = null;
 
-        // 판정 대기 중인 항목을 기록하고 종료 대기를 해제한다.
-        FinalizeDue(DateTime.MaxValue);
+        // 종료 대기를 해제한다.
         lock (_lock)
         {
             foreach (var t in _tracked.Values) ReleaseWait(t);
@@ -307,7 +316,38 @@ public sealed class WindowFlashMonitor : IDisposable
             if (name.Length == 0) name = ProcessQuery.NameOf(ppid);
             if (name.Length > 0) e = e with { ParentName = name };
         }
+        // 직후 0.5초에 시작한 프로세스는 ETW 전달 지연 때문에 판정 확정(FinalizeDue) 때 다시 계산하면 채워진다.
+        if (_etw is { } cache && ConsoleHosts.Contains(e.ProcessName))
+            e = e with { RelatedProcesses = FindRelated(e, cache) };
         return e;
+    }
+
+    /// <summary>창 표시 직전 2초~직후 0.5초에 시작한 프로세스를 찾아 우선순위(짧은 수명·콘솔/스크립트 계열 먼저, 그다음 시작 순)로 요약한다.</summary>
+    private static List<string> FindRelated(WindowFlashEntry e, EtwProcessCache cache)
+    {
+        int self = Environment.ProcessId;
+        return cache.StartedBetween(e.Timestamp - RelatedBefore, e.Timestamp + RelatedAfter)
+            .Where(r => r.Pid != e.Pid && r.Pid != self)
+            .OrderByDescending(IsLikelyCause)
+            .ThenBy(r => r.StartTime)
+            .Take(MaxRelated)
+            .Select(r => Describe(r, cache))
+            .ToList();
+    }
+
+    internal static bool IsLikelyCause(ProcessRecord r) =>
+        (r.ExitTime is { } exit && exit - r.StartTime <= ShortLived) || ShellImages.Contains(r.ProcessName);
+
+    private static string Describe(ProcessRecord r, EtwProcessCache cache)
+    {
+        string name = r.ProcessName.Length > 0 ? r.ProcessName : "(알 수 없음)";
+        string parent = "";
+        if (r.ParentPid > 0)
+        {
+            string pname = cache.TryGet(r.ParentPid, out var pr) && pr.ProcessName.Length > 0 ? pr.ProcessName : ProcessQuery.NameOf(r.ParentPid);
+            parent = pname.Length > 0 ? $"{pname} ({r.ParentPid})" : $"({r.ParentPid})";
+        }
+        return $"{name} ({r.Pid}) <- {parent} | {r.CommandLine}";
     }
 
     internal static WindowFlashEntry Evaluate(WindowFlashEntry e)
@@ -321,6 +361,7 @@ public sealed class WindowFlashMonitor : IDisposable
 
     // ───────── 종료 갱신 ─────────
 
+    /// <summary>ETW 종료 이벤트. 종료된 프로세스의 시작 시각(캐시에 있으면)으로 PID 재사용 여부를 가린다.</summary>
     private void OnProcessExited(int pid, DateTime exit)
     {
         List<long>? ids;
@@ -329,22 +370,34 @@ public sealed class WindowFlashMonitor : IDisposable
             if (!_byPid.TryGetValue(pid, out ids)) return;
             ids = [.. ids];
         }
-        foreach (var id in ids) OnTrackedExited(id, exit);
+        DateTime? processStart = _etw is { } etw && etw.TryGet(pid, out var r) ? r.StartTime : null;
+        foreach (var id in ids) OnTrackedExited(id, exit, processStart);
     }
 
-    private void OnTrackedExited(long id, DateTime exit)
+    /// <param name="processStart">종료된 프로세스의 시작 시각. 핸들 대기로 받은 종료(같은 프로세스가 확실)면 null.</param>
+    private void OnTrackedExited(long id, DateTime exit, DateTime? processStart = null)
     {
         WindowFlashEntry updated;
         lock (_lock)
         {
             if (!_tracked.TryGetValue(id, out var t) || t.Entry.ExitTime is not null) return;
             if (t.Entry.StartTime is { } start && exit < start) return; // 재사용된 PID의 이전 프로세스
+            if (processStart is { } ps && !IsSameProcess(t.Entry, ps)) return; // 같은 PID를 다시 받은 다른 프로세스
             updated = Evaluate(t.Entry with { ExitTime = exit });
             t.Entry = updated;
             if (_history.ContainsKey(id)) _history[id] = updated;
         }
         EntryUpdated?.Invoke(updated);
     }
+
+    /// <summary>
+    /// 종료된 프로세스가 이 항목의 프로세스인지 판단한다. 시작 시각을 알면 두 값이 거의 같아야 하고,
+    /// 모르면(창 표시 시점에 이미 사라졌거나 읽지 못함) 창이 나타나기 전에 시작한 프로세스여야 한다.
+    /// </summary>
+    internal static bool IsSameProcess(WindowFlashEntry e, DateTime processStart) =>
+        e.StartTime is { } start
+            ? (processStart - start).Duration() <= TimeSpan.FromSeconds(1)
+            : processStart <= e.Timestamp.AddSeconds(1);
 
     /// <summary>판정 대기 시간이 지난 항목을 확정해 CSV에 쓰고, 추적 한도가 지난 항목을 정리한다.</summary>
     private void FinalizeDue(DateTime now)
@@ -402,7 +455,7 @@ public sealed class WindowFlashMonitor : IDisposable
     // ───────── CSV ─────────
 
     public static readonly string[] CsvHeader =
-        ["시각", "의심여부(Flash)", "의심 사유", "프로세스명", "PID", "부모 프로세스", "부모 PID", "창 클래스명", "창 제목", "수명(ms)", "실행 파일", "명령줄(CommandLine)"];
+        ["시각", "의심여부(Flash)", "의심 사유", "프로세스명", "PID", "부모 프로세스", "부모 PID", "창 클래스명", "창 제목", "수명(ms)", "실행 파일", "명령줄(CommandLine)", "연관 프로세스(추정 원인)"];
 
     public static string ToCsvLine(WindowFlashEntry e) => string.Join(",", new[]
     {
@@ -418,6 +471,7 @@ public sealed class WindowFlashMonitor : IDisposable
         e.LifetimeMs is { } ms ? ms.ToString("0") : "",
         e.ImagePath,
         e.CommandLine,
+        e.RelatedText,
     }.Select(Escape));
 
     public static string CsvHeaderLine => string.Join(",", CsvHeader.Select(Escape));
@@ -438,7 +492,7 @@ public sealed class WindowFlashMonitor : IDisposable
             {
                 _csv?.Dispose();
                 System.IO.Directory.CreateDirectory(_dir);
-                string path = Path.Combine(_dir, $"flash-{day:yyyyMMdd}.csv");
+                string path = DailyCsvPath(day);
                 bool isNew = !File.Exists(path) || new FileInfo(path).Length == 0;
                 var fs = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
                 _csv = new StreamWriter(fs, new UTF8Encoding(encoderShouldEmitUTF8Identifier: isNew));
@@ -452,6 +506,26 @@ public sealed class WindowFlashMonitor : IDisposable
             Logger.Error("창 깜빡임 감시: CSV 기록 실패", ex);
             try { _csv?.Dispose(); } catch { /* 무시 */ }
             _csv = null;
+        }
+    }
+
+    /// <summary>
+    /// 그날의 CSV 경로. 이전 버전이 만든 파일의 열 구성이 다르면 열이 어긋나지 않도록
+    /// 기존 파일은 그대로 두고 flash-yyyyMMdd-2.csv처럼 새 파일에 이어 쓴다.
+    /// </summary>
+    private string DailyCsvPath(DateTime day)
+    {
+        for (int n = 1; ; n++)
+        {
+            string path = Path.Combine(_dir, n == 1 ? $"flash-{day:yyyyMMdd}.csv" : $"flash-{day:yyyyMMdd}-{n}.csv");
+            if (!File.Exists(path) || n >= 100) return path;
+            try
+            {
+                using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite), Encoding.UTF8);
+                string? header = reader.ReadLine();
+                if (header is null || header == CsvHeaderLine) return path;
+            }
+            catch (IOException) { /* 읽을 수 없으면 다음 이름 */ }
         }
     }
 

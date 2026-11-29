@@ -135,6 +135,10 @@ public sealed class EtwProcessCache : IDisposable
 
     public bool TryGet(int pid, out ProcessRecord record) => _records.TryGetValue(pid, out record!);
 
+    /// <summary>지정 구간(양 끝 포함)에 시작한 프로세스 기록을 돌려준다.</summary>
+    public List<ProcessRecord> StartedBetween(DateTime from, DateTime to) =>
+        _records.Values.Where(r => r.StartTime >= from && r.StartTime <= to).ToList();
+
     // ───────── 이벤트 처리 (ETW 스레드) ─────────
 
     private void OnKernelStart(ProcessTraceData d)

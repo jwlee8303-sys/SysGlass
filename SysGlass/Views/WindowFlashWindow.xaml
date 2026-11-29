@@ -175,7 +175,7 @@
             <StackPanel>
                 <TextBlock Text="{Binding CountText}" Foreground="#9DA0A6" FontSize="12"/>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,3,0,0"
-                           Text="※ 창이 나타난 뒤 3초 안에 프로세스가 끝나거나, 콘솔 창이거나, cmd·PowerShell·스크립트 호스트이면 ⚠로 표시합니다. 수명은 프로세스 시작→종료(시작 시각을 모르면 창 표시→종료) 시간입니다."/>
+                           Text="※ 창이 나타난 뒤 3초 안에 프로세스가 끝나거나, 콘솔 창이거나, cmd·PowerShell·스크립트 호스트이면 ⚠로 표시합니다. 수명은 프로세스 시작→종료(시작 시각을 모르면 창 표시→종료) 시간입니다. Windows Terminal·conhost 창이면 표시 직전 2초~직후 0.5초에 시작한 프로세스를 '연관 프로세스'로 함께 보여 줍니다(ETW 필요)."/>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,0"
                            Text="※ 켜져 있는 동안 판정이 끝난 항목(창 표시 약 4초 후)을 기록 폴더의 flash-yyyyMMdd.csv에 저장하며 30일이 지나면 지웁니다. 명령줄에는 비밀번호 등 민감한 값이 들어 있을 수 있으니 공유 전에 확인하세요. 파일은 이 PC에만 저장됩니다."/>
             </StackPanel>
@@ -188,6 +188,7 @@
             <ListView.ContextMenu>
                 <ContextMenu>
                     <MenuItem Header="명령줄 복사" Click="OnCopyCommandLine"/>
+                    <MenuItem Header="연관 프로세스 복사" Click="OnCopyRelated"/>
                     <MenuItem Header="행 복사 (CSV)" Click="OnCopyRow"/>
                 </ContextMenu>
             </ListView.ContextMenu>
@@ -244,6 +245,14 @@
                             <DataTemplate>
                                 <TextBlock Text="{Binding CommandLine}" ToolTip="{Binding CommandLine}" Style="{StaticResource Cell}"
                                            Foreground="#C8C8C8"/>
+                            </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+                    <GridViewColumn Header="연관 프로세스(추정 원인)" Width="480">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding RelatedText}" ToolTip="{Binding RelatedToolTip}" Style="{StaticResource Cell}"
+                                           Foreground="#FFB86B"/>
                             </DataTemplate>
                         </GridViewColumn.CellTemplate>
                     </GridViewColumn>

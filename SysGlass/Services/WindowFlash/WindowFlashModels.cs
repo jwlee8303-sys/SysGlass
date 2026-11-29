@@ -33,6 +33,13 @@ public sealed record WindowFlashEntry
     public bool IsFlashSuspect { get; init; }
     /// <summary>의심 판정 사유(짧은 문구).</summary>
     public string SuspectReason { get; init; } = "";
+    /// <summary>
+    /// 콘솔 호스트(Windows Terminal·conhost) 창일 때, 창 표시 직전 2초~직후 0.5초에 시작한 프로세스 요약(추정 원인).
+    /// 형식: "이름 (PID) &lt;- 부모 (부모 PID) | 명령줄". 짧게 끝났거나 콘솔·스크립트 계열이 앞에 온다.
+    /// </summary>
+    public IReadOnlyList<string> RelatedProcesses { get; init; } = [];
+
+    public string RelatedText => string.Join(" / ", RelatedProcesses);
 
     /// <summary>프로세스 수명(ms). 시작 시각을 알면 시작→종료, 모르면 창 표시→종료. 실행 중이면 null.</summary>
     public double? LifetimeMs => ExitTime is { } exit ? (exit - (StartTime ?? Timestamp)).TotalMilliseconds : null;

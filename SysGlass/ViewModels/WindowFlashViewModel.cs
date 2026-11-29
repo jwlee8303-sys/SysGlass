@@ -34,6 +34,9 @@ public sealed class WindowFlashItem : ViewModelBase
     public string WindowTitle => Entry.WindowTitle;
     public string LifetimeText => Entry.LifetimeMs is { } ms ? ms.ToString("#,0") : "실행 중";
     public string CommandLine => Entry.CommandLine;
+    public string RelatedText => Entry.RelatedText;
+    /// <summary>연관 프로세스를 한 줄에 하나씩(우선순위 순) 보여 준다.</summary>
+    public string? RelatedToolTip => Entry.RelatedProcesses.Count > 0 ? string.Join(Environment.NewLine, Entry.RelatedProcesses) : null;
 }
 
 /// <summary>창 깜빡임 감시 창의 상태. 감시 서비스는 MainViewModel이 소유하며 창을 닫아도 켜진 상태는 유지된다.</summary>
@@ -49,10 +52,11 @@ public sealed class WindowFlashViewModel : ViewModelBase, IDisposable
         _monitor = monitor;
         View = CollectionViewSource.GetDefaultView(Items);
         View.Filter = o => !_suspectOnly || o is WindowFlashItem { IsSuspect: true };
-        foreach (var e in monitor.Snapshot()) Insert(e);
+        // 먼저 구독해야 스냅샷과 구독 사이에 들어온 항목을 놓치지 않는다(중복은 Id로 거른다).
         _monitor.EntryAdded += OnAdded;
         _monitor.EntryUpdated += OnUpdated;
         _monitor.StateChanged += OnStateChanged;
+        foreach (var e in monitor.Snapshot()) Insert(e);
     }
 
     public ObservableCollection<WindowFlashItem> Items { get; } = [];

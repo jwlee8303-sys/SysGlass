@@ -61,6 +61,11 @@ public partial class WindowFlashWindow : Window
         if (List.SelectedItem is WindowFlashItem item) TrySetClipboard(item.CommandLine);
     }
 
+    private void OnCopyRelated(object sender, RoutedEventArgs e)
+    {
+        if (List.SelectedItem is WindowFlashItem { RelatedToolTip: { } text }) TrySetClipboard(text);
+    }
+
     private void OnCopyRow(object sender, RoutedEventArgs e)
     {
         if (List.SelectedItem is WindowFlashItem item)
