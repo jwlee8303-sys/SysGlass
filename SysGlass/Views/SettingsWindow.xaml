@@ -508,6 +508,21 @@
                             <RadioButton Content="5초" GroupName="Interval" IsChecked="{Binding RefreshIntervalMs, Converter={StaticResource EqualsConv}, ConverterParameter=5000}"/>
                         </StackPanel>
                         <TextBlock Text="주기가 짧을수록 값이 빨리 갱신되지만 프로그램 부하가 조금 늘어납니다." Style="{StaticResource Hint}"/>
+
+                        <TextBlock Text="Windows 로그온 시 자동 실행" Style="{StaticResource SubTitle}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <Button Content="{Binding StartupRegisterText}" Style="{StaticResource UpdateButton}" Click="OnRegisterStartup"
+                                    IsEnabled="{Binding IsStartupIdle}"/>
+                            <Button Content="등록 취소" Style="{StaticResource UpdateButton}" Click="OnUnregisterStartup" Margin="8,0,0,0"
+                                    IsEnabled="{Binding CanUnregisterStartup}"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding StartupStatusText}" Style="{StaticResource Hint}" Margin="0,6,0,0"/>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0"
+                                   Text="※ 작업 스케줄러에 'SysGlass' 작업을 만들어, 로그온하면 관리자 권한으로 UAC 확인 창 없이 실행합니다. 현재 사용자에게만 적용됩니다."/>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,0"
+                                   Text="※ 등록은 지금 실행 중인 SysGlass.exe의 위치를 기준으로 합니다. 폴더를 옮겼다면 [다시 등록]을 누르세요."/>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,0" Foreground="#FFB86B"
+                                   Text="※ SysGlass 폴더를 지우기 전에 반드시 [등록 취소]를 누르세요. 폴더만 지우면 작업 스케줄러에 작업이 남습니다(작업 스케줄러 라이브러리에서 'SysGlass'를 직접 삭제할 수도 있습니다)."/>
                     </StackPanel>
                     </Expander>
                 </Border>

@@ -26,5 +26,6 @@
     <Compile Include="../../SysGlass/Services/Memory/DriverTagSearch.cs" Link="Memory/DriverTagSearch.cs" />
     <Compile Include="../../SysGlass/Services/Memory/PrecisionTraceService.cs" Link="Memory/PrecisionTraceService.cs" />
     <Compile Include="../../SysGlass/Services/UpdateService.cs" Link="UpdateService.cs" />
+    <Compile Include="../../SysGlass/Services/StartupTaskService.cs" Link="StartupTaskService.cs" />
   </ItemGroup>
 </Project>

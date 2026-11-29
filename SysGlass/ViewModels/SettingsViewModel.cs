@@ -135,6 +135,78 @@ public sealed class SettingsViewModel : ViewModelBase, IDisposable
         finally { IsUpdateBusy = false; }
     }
 
+    // ── Windows 로그온 시 자동 실행 (작업 스케줄러) ──
+    private Services.StartupTaskState _startupState = Services.StartupTaskState.Unknown;
+    private string _startupStatusText = "자동 실행 등록 상태를 확인하는 중…";
+    private bool _isStartupBusy;
+
+    public Services.StartupTaskState StartupState
+    {
+        get => _startupState;
+        private set
+        {
+            if (!Set(ref _startupState, value)) return;
+            Raise(nameof(StartupRegisterText));
+            Raise(nameof(CanUnregisterStartup));
+        }
+    }
+
+    public string StartupStatusText { get => _startupStatusText; private set => Set(ref _startupStatusText, value); }
+
+    public bool IsStartupBusy
+    {
+        get => _isStartupBusy;
+        private set { if (Set(ref _isStartupBusy, value)) { Raise(nameof(IsStartupIdle)); Raise(nameof(CanUnregisterStartup)); } }
+    }
+
+    public bool IsStartupIdle => !_isStartupBusy;
+
+    /// <summary>등록 버튼 문구. 이미 등록돼 있거나 경로가 다르면 다시 등록으로 표시한다.</summary>
+    public string StartupRegisterText => _startupState is Services.StartupTaskState.Registered or Services.StartupTaskState.PathMismatch
+        ? "다시 등록" : "자동 실행 등록";
+
+    public bool CanUnregisterStartup => !_isStartupBusy &&
+        _startupState is Services.StartupTaskState.Registered or Services.StartupTaskState.PathMismatch;
+
+    /// <summary>작업 스케줄러에서 실제 등록 상태를 읽어 표시한다(설정 파일에는 저장하지 않는다).</summary>
+    public Task RefreshStartupAsync() => RunStartupAsync(null, null);
+
+    public Task RegisterStartupAsync() => RunStartupAsync(Services.StartupTaskService.Register, "등록하지 못했습니다");
+
+    public Task UnregisterStartupAsync() => RunStartupAsync(Services.StartupTaskService.Unregister, "취소하지 못했습니다");
+
+    private async Task RunStartupAsync(Action? action, string? failText)
+    {
+        if (IsStartupBusy) return;
+        IsStartupBusy = true;
+        string? error = null;
+        try
+        {
+            var (state, path) = await Task.Run(() =>
+            {
+                if (action is not null)
+                {
+                    try { action(); }
+                    catch (Exception ex)
+                    {
+                        Utilities.Logger.Error($"자동 실행 작업 {failText}", ex);
+                        error = $"자동 실행을 {failText}: {ex.Message}";
+                    }
+                }
+                return Services.StartupTaskService.Query();
+            });
+            StartupState = state;
+            StartupStatusText = error ?? state switch
+            {
+                Services.StartupTaskState.Registered => $"등록됨: Windows에 로그온하면 약 {Services.StartupTaskService.DelaySeconds}초 뒤 자동으로 실행됩니다.",
+                Services.StartupTaskState.PathMismatch => $"등록된 경로가 현재 위치와 다릅니다. [다시 등록]을 누르세요.\n등록된 경로: {path ?? "(알 수 없음)"}",
+                Services.StartupTaskState.None => "등록되어 있지 않습니다.",
+                _ => "등록 상태를 확인할 수 없습니다.",
+            };
+        }
+        finally { IsStartupBusy = false; }
+    }
+
     private void OnControllerChanged()
     {
         Raise(nameof(AlwaysOnTop));

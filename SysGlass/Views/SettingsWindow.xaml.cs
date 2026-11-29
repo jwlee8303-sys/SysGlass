@@ -21,7 +21,19 @@ public partial class SettingsWindow : Window
         // 어두운 제목 표시줄
         SourceInitialized += (_, _) => WindowStyleHelper.UseDarkTitleBar(new WindowInteropHelper(this).Handle);
         RestoreExpanded();
+        Loaded += async (_, _) => await _vm.RefreshStartupAsync();
         Closed += (_, _) => { SaveExpanded(); _vm.Dispose(); };
+    }
+
+    // ───────── Windows 로그온 시 자동 실행 ─────────
+
+    private async void OnRegisterStartup(object sender, RoutedEventArgs e) => await _vm.RegisterStartupAsync();
+
+    private async void OnUnregisterStartup(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(this, "Windows 로그온 시 자동 실행 등록을 취소할까요?\n\n작업 스케줄러의 'SysGlass' 작업이 삭제됩니다.",
+                "SysGlass 자동 실행", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        await _vm.UnregisterStartupAsync();
     }
 
     // 카드 펼침 상태는 앱이 실행되는 동안만 기억한다(처음에는 모두 접힘).

@@ -13,6 +13,7 @@ try
     MemoryDiagnosticChecks.Run(scratch, Check);
     UpdateChecks.Run(Check);
     DisplayChecks.Run(Check);
+    StartupTaskChecks.Run(Check);
 }
 finally { Directory.Delete(scratch, recursive: true); }
 
